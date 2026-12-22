@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VORTEX 3D - Universal Auditor</title>
+    <script src="https://cdn.socket.io/4.5.0/socket.io.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        :root {
+            --bg: #050810;
+            --panel-bg: rgba(15, 20, 35, 0.95);
+            --border: #1e293b;
+            --text: #e2e8f0;
+            --text-muted: #8892b0;
+            --accent: #00ffcc;
+            --accent-red: #ff0055;
+            --accent-blue: #3b82f6;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Courier New', Courier, monospace; }
+
+        body {
+            background-color: var(--bg);
+            color: var(--text);
+            height: 100vh;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        #canvas-container { position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
+
+        .ui-panel {
+            position: relative; z-index: 10; width: 100%; max-width: 750px;
+            background: var(--panel-bg); backdrop-filter: blur(10px);
+            border: 1px solid var(--border); border-radius: 12px; padding: 30px;
+            box-shadow: 0 0 40px rgba(0, 255, 204, 0.15);
+            display: flex; flex-direction: column; gap: 20px;
+        }
+
+        .header { text-align: center; margin-bottom: 10px; }
+        .header h1 { color: var(--accent); font-size: 28px; text-transform: uppercase; letter-spacing: 3px; text-shadow: 0 0 15px rgba(0, 255, 204, 0.5); }
+        .header p { color: var(--text-muted); font-size: 12px; margin-top: 5px; }
+
+        .input-group { display: flex; flex-direction: column; gap: 8px; }
+        .label-row { display: flex; justify-content: space-between; align-items: center; }
+        label { color: var(--accent-blue); font-size: 12px; text-transform: uppercase; font-weight: bold; }
+        
+        .pdf-btn {
+            cursor: pointer; color: var(--accent); font-size: 11px;
+            border: 1px dashed var(--accent); padding: 5px 10px;
+            border-radius: 4px; transition: all 0.3s; background: rgba(0, 255, 204, 0.05);
+        }
+        .pdf-btn:hover { background: var(--accent); color: #000; }
+        
+        input[type="text"], select, input[type="file"], textarea {
+            background: #000000; border: 1px solid var(--border); color: #00ffcc;
+            padding: 15px; border-radius: 4px; outline: none; font-size: 14px;
+            transition: border 0.3s; font-family: 'Courier New', Courier, monospace;
+            font-weight: bold; width: 100%;
+        }
+        
+        textarea { resize: vertical; min-height: 100px; word-wrap: break-word; }
+        input[type="text"]:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 10px rgba(0, 255, 204, 0.2); }
+        input[type="file"] { color: var(--text); padding: 10px; font-weight: normal; }
+
+        .hash-detection { font-size: 12px; color: var(--accent); margin-top: -5px; font-weight: bold; }
+        .flex-row { display: flex; gap: 15px; }
+        .flex-row > div { flex: 1; }
+
+        button {
+            background: transparent; color: var(--accent); border: 1px solid var(--accent);
+            padding: 15px; font-size: 16px; font-weight: bold; text-transform: uppercase;
+            border-radius: 4px; cursor: pointer; transition: all 0.3s;
+            letter-spacing: 1px; margin-top: 10px;
+        }
+        button:hover { background: var(--accent); color: #000; box-shadow: 0 0 30px rgba(0, 255, 204, 0.6); }
+        button:disabled { border-color: var(--border); color: var(--text-muted); cursor: not-allowed; box-shadow: none; }
+
+        .terminal {
+            background: #000000; border: 1px solid var(--border); border-radius: 4px;
+            padding: 15px; height: 150px; overflow-y: auto; font-size: 13px;
+            color: var(--accent); display: flex; flex-direction: column; gap: 4px;
+        }
+        .line { display: flex; align-items: center; flex-wrap: wrap; }
+        .line.error { color: var(--accent-red); }
+        .line.info { color: var(--accent-blue); }
+        .line.success { color: var(--accent); font-weight: bold; font-size: 16px; text-shadow: 0 0 8px var(--accent); }
+        .line.warn { color: #f59e0b; }
+        .prompt { color: var(--text-muted); margin-right: 10px; }
+
+        .progress-container {
+            background: #000000; border: 1px solid var(--border); border-radius: 4px;
+            height: 8px; width: 100%; overflow: hidden; display: none; margin-top: 5px;
+        }
+        .progress-bar {
+            height: 100%; background: var(--accent-red); width: 0%;
+            transition: width 0.1s; box-shadow: 0 0 10px var(--accent-red);
+        }
+
+        #live-timer {
+            color: var(--accent-blue);
+            font-weight: bold;
+            font-size: 14px;
+            display: none;
+            margin-left: 10px;
+        }
+
+        .copy-btn {
+            background: rgba(0, 255, 204, 0.1);
+            border: 1px solid var(--accent);
+            color: var(--accent);
+            padding: 4px 10px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 12px;
+            margin-left: 10px;
+            transition: all 0.2s;
+            display: inline-block;
+            font-weight: bold;
+            font-family: 'Courier New', Courier, monospace;
+        }
+        .copy-btn:hover { background: var(--accent); color: #000; }
+
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+    </style>
+</head>
+<body>
+
+    <div id="canvas-container"></div>
+
+    <div class="ui-panel">
+        <div class="header">
+            <h1>⚡ VORTEX 3D</h1>
+            <p>Advanced Password & File Auditor</p>
+        </div>
+
+        <div class="input-group">
+            <div class="label-row">
+                <label>Target Hash</label>
+                <input type="file" id="pdf-upload" accept=".pdf,.zip,.rar,.docx,.xlsx,.pptx" style="display: none;" onchange="extractFileHash(this)">
+                <label for="pdf-upload" class="pdf-btn">📁 Upload Locked File</label>
+            </div>
+            <textarea id="target_hash" rows="4" placeholder="Paste hash here, or click Upload Locked File..." oninput="detectHashType()"></textarea>
+            <div class="hash-detection" id="hash-detection-text">Awaiting input...</div>
+        </div>
+
+        <div class="flex-row">
+            <div class="input-group">
+                <label>Algorithm</label>
+                <select id="hash_type">
+                    <option value="md5">MD5</option>
+                    <option value="sha1">SHA-1</option>
+                    <option value="sha256">SHA-256</option>
+                    <option value="pdf">PDF</option>
+                </select>
+            </div>
+            <div class="input-group">
+                <label>Wordlist</label>
+                <select id="wordlist_select" onchange="toggleWordlistUpload()">
+                    <option value="custom">📤 Upload Custom Wordlist</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="input-group" id="custom-wordlist-group">
+            <input type="file" id="wordlist_file" accept=".txt">
+        </div>
+
+        <button id="start-btn" onclick="startCracking()">Start Audit</button>
+
+        <div class="progress-container" id="progress-container">
+            <div class="progress-bar" id="progress-bar"></div>
+        </div>
+
+        <div class="input-group" style="margin-top: 10px;">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+                <label>Terminal Output</label>
+                <div>
+                    <label id="live-timer">00:00</label>
+                    <label id="speed-display" style="color: var(--accent-red);">0 h/s</label>
+                </div>
+            </div>
+            <div class="terminal" id="terminal">
+                <div class="line"><span class="prompt">vortex@core:~#</span> System initialized. 3D engine ready.</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 3D CYBER WEB BACKGROUND ENGINE
+        // ==========================================
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+        
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        container.appendChild(renderer.domElement);
+
+        const nodesGeometry = new THREE.BufferGeometry();
+        const nodeCount = 200;
+        const nodePositions = new Float32Array(nodeCount * 3);
+        const nodeCoords = [];
+
+        for (let i = 0; i < nodeCount; i++) {
+            const x = (Math.random() - 0.5) * 40;
+            const y = (Math.random() - 0.5) * 40;
+            const z = (Math.random() - 0.5) * 40;
+            nodePositions[i * 3] = x;
+            nodePositions[i * 3 + 1] = y;
+            nodePositions[i * 3 + 2] = z;
+            nodeCoords.push(new THREE.Vector3(x, y, z));
+        }
+        nodesGeometry.setAttribute('position', new THREE.BufferAttribute(nodePositions, 3));
+
+        const nodesMaterial = new THREE.PointsMaterial({
+            size: 0.25, color: 0x3b82f6, transparent: true, opacity: 1.0, blending: THREE.AdditiveBlending
+        });
+        const nodesMesh = new THREE.Points(nodesGeometry, nodesMaterial);
+        scene.add(nodesMesh);
+
+        const linesGeometry = new THREE.BufferGeometry();
+        const linePositions = [];
+        
+        for (let i = 0; i < nodeCount; i++) {
+            for (let j = i + 1; j < nodeCount; j++) {
+                const dist = nodeCoords[i].distanceTo(nodeCoords[j]);
+                if (dist < 8) {
+                    linePositions.push(
+                        nodeCoords[i].x, nodeCoords[i].y, nodeCoords[i].z,
+                        nodeCoords[j].x, nodeCoords[j].y, nodeCoords[j].z
+                    );
+                }
+            }
+        }
+
+        linesGeometry.setAttribute('position', new THREE.Float32BufferAttribute(linePositions, 3));
+        const linesMaterial = new THREE.LineBasicMaterial({ color: 0x1e293b, transparent: true, opacity: 0.6 });
+        const linesMesh = new THREE.LineSegments(linesGeometry, linesMaterial);
+        scene.add(linesMesh);
+
+        camera.position.z = 15;
+
+        let rotationSpeed = 0.002;
+        let isCracking = false;
+        let isCracked = false;
+
+        function animate() {
+            requestAnimationFrame(animate);
+            
+            nodesMesh.rotation.y += rotationSpeed;
+            nodesMesh.rotation.x += rotationSpeed / 2;
+            linesMesh.rotation.y += rotationSpeed;
+            linesMesh.rotation.x += rotationSpeed / 2;
+
+            if (isCracking) {
+                nodesMaterial.color.setHex(0xff0055);
+                linesMaterial.color.setHex(0xff0055);
+                rotationSpeed = 0.04;
+                nodesMaterial.size = 0.4;
+            } else if (isCracked) {
+                nodesMaterial.color.setHex(0x00ffcc);
+                linesMaterial.color.setHex(0x00ffcc);
+                rotationSpeed = 0.001;
+                nodesMaterial.size = 0.3;
+            } else {
+                nodesMaterial.color.setHex(0x3b82f6);
+                linesMaterial.color.setHex(0x1e293b);
+                rotationSpeed = 0.002;
+                nodesMaterial.size = 0.25;
+            }
+
+            renderer.render(scene, camera);
+        }
+        animate();
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // ==========================================
+        // UI & WEBSOCKET LOGIC
+        // ==========================================
+        const socket = io();
+        const terminal = document.getElementById('terminal');
+        const startBtn = document.getElementById('start-btn');
+        const progressBar = document.getElementById('progress-bar');
+        const progressContainer = document.getElementById('progress-container');
+        const speedDisplay = document.getElementById('speed-display');
+        const liveTimer = document.getElementById('live-timer');
+        
+        let timerInterval = null;
+        let timerSeconds = 0;
+
+        function log(message, className = '') {
+            const div = document.createElement('div');
+            div.className = `line ${className}`;
+            div.innerHTML = `<span class="prompt">vortex@core:~#</span> ${message}`;
+            terminal.appendChild(div);
+            terminal.scrollTop = terminal.scrollHeight;
+        }
+
+        function startTimer() {
+            timerSeconds = 0;
+            liveTimer.style.display = 'inline-block';
+            liveTimer.innerText = '00:00';
+            clearInterval(timerInterval);
+            timerInterval = setInterval(() => {
+                timerSeconds++;
+                const mins = String(Math.floor(timerSeconds / 60)).padStart(2, '0');
+                const secs = String(timerSeconds % 60).padStart(2, '0');
+                liveTimer.innerText = `${mins}:${secs}`;
+            }, 1000);
+        }
+
+        function stopTimer() {
+            clearInterval(timerInterval);
+        }
+
+        // BULLETPROOF COPY FUNCTION
+        function copyPassword(password) {
+            // 1. Force it to be a clean string
+            const cleanPassword = String(password).trim();
+            
+            // 2. Create the invisible textarea
+            const textarea = document.createElement('textarea');
+            textarea.value = cleanPassword;
+            textarea.style.position = 'fixed';
+            textarea.style.top = '-9999px';
+            textarea.style.left = '-9999px';
+            document.body.appendChild(textarea);
+            
+            // 3. Select and copy
+            textarea.focus();
+            textarea.select();
+            textarea.setSelectionRange(0, 99999);
+            
+            try {
+                const successful = document.execCommand('copy');
+                if (successful) {
+                    log(`📋 Password copied! (Length: ${cleanPassword.length} chars)`, 'success');
+                } else {
+                    log(`❌ Browser blocked the copy command.`, 'error');
+                }
+            } catch (err) {
+                log(`❌ Copy failed.`, 'error');
+            }
+            
+            // 4. Clean up
+            document.body.removeChild(textarea);
+        }
+
+        // Load pre-installed wordlists
+        fetch('/api/wordlists')
+            .then(res => res.json())
+            .then(data => {
+                const select = document.getElementById('wordlist_select');
+                data.wordlists.forEach(wl => {
+                    const option = document.createElement('option');
+                    option.value = wl;
+                    option.textContent = `📚 ${wl}`;
+                    select.appendChild(option);
+                });
+            });
+
+        function toggleWordlistUpload() {
+            const select = document.getElementById('wordlist_select');
+            const customGroup = document.getElementById('custom-wordlist-group');
+            if (select.value === 'custom') customGroup.style.display = 'flex';
+            else customGroup.style.display = 'none';
+        }
+
+        function detectHashType() {
+            const hash = document.getElementById('target_hash').value.trim();
+            const detectionText = document.getElementById('hash-detection-text');
+            const typeSelect = document.getElementById('hash_type');
+            
+            if (!hash) {
+                detectionText.innerText = "Awaiting input...";
+                detectionText.style.color = "var(--text-muted)";
+                return;
+            }
+
+            let detected = "unknown";
+            if (hash.startsWith("$pdf$")) detected = "pdf";
+            else if (hash.startsWith("$pkzip2$")) detected = "zip";
+            else if (hash.startsWith("$rar")) detected = "rar";
+            else if (hash.startsWith("$office$")) detected = "office";
+            else if (hash.length === 32) detected = "md5";
+            else if (hash.length === 40) detected = "sha1";
+            else if (hash.length === 64) detected = "sha256";
+
+            if (detected !== "unknown") {
+                detectionText.innerText = `Auto-detected: ${detected.toUpperCase()}`;
+                detectionText.style.color = "var(--accent)";
+                if (detected === 'pdf') typeSelect.value = 'pdf';
+                else if (detected !== 'zip' && detected !== 'rar' && detected !== 'office') typeSelect.value = detected;
+            } else {
+                detectionText.innerText = "Unknown hash format (Length: " + hash.length + ")";
+                detectionText.style.color = "var(--accent-red)";
+            }
+        }
+
+        function extractFileHash(input) {
+            if (input.files && input.files[0]) {
+                const file = input.files[0];
+                log(`Uploading ${file.name} to extract hash...`, 'info');
+                
+                const formData = new FormData();
+                formData.append('pdf_file', file);
+
+                fetch('/upload_pdf', { method: 'POST', body: formData })
+                .then(response => response.json())
+                .then(data => {
+                    if (data.error) log(`Error: ${data.error}`, 'error');
+                    else {
+                        const hashBox = document.getElementById('target_hash');
+                        hashBox.value = data.hash;
+                        hashBox.style.color = '#00ffcc';
+                        log(`✅ Hash extracted from ${data.file_type.toUpperCase()} file!`, 'success');
+                        log(`📝 Hash length: ${data.hash.length} characters`, 'info');
+                        detectHashType();
+                    }
+                })
+                .catch(err => log(`Upload Error: ${err}`, 'error'));
+            }
+        }
+
+        function startCracking() {
+            const hash = document.getElementById('target_hash').value.trim();
+            const hashType = document.getElementById('hash_type').value;
+            const wordlistSelect = document.getElementById('wordlist_select').value;
+            const wordlistFile = document.getElementById('wordlist_file');
+
+            if (!hash) { log('Error: Target hash cannot be empty.', 'error'); return; }
+            
+            const formData = new FormData();
+            formData.append('target_hash', hash);
+            formData.append('hash_type', hashType);
+            
+            if (wordlistSelect === 'custom') {
+                if (wordlistFile.files.length === 0) { log('Error: Please upload a wordlist.', 'error'); return; }
+                formData.append('wordlist', wordlistFile.files[0]);
+            } else {
+                formData.append('wordlist_name', wordlistSelect);
+            }
+
+            startBtn.disabled = true;
+            startBtn.innerText = "Cracking...";
+            terminal.innerHTML = '';
+            progressContainer.style.display = 'block';
+            progressBar.style.width = '0%';
+            progressBar.style.background = 'var(--accent-red)';
+            speedDisplay.innerText = 'GPU Active';
+            isCracking = true;
+            isCracked = false;
+
+            startTimer();
+            log(`Initializing attack...`, 'info');
+            log(`Algorithm: ${hashType.toUpperCase()}`, 'info');
+            log(`Wordlist: ${wordlistSelect === 'custom' ? wordlistFile.files[0].name : wordlistSelect}`, 'info');
+            log('------------------------------------------------', 'info');
+
+            fetch('/upload', { method: 'POST', body: formData })
+            .then(response => response.json())
+            .then(data => {
+                if (data.error) {
+                    log(`Error: ${data.error}`, 'error');
+                    resetButton();
+                }
+            })
+            .catch(err => { log(`Network Error: ${err}`, 'error'); resetButton(); });
+        }
+
+        function resetButton() {
+            startBtn.disabled = false;
+            startBtn.innerText = "Start Audit";
+            isCracking = false;
+            stopTimer();
+        }
+
+        socket.on('progress', function(data) {
+            if (data.speed > 0) speedDisplay.innerText = `${data.speed} h/s`;
+            else speedDisplay.innerText = `GPU Engine Active`;
+            
+            let currentWidth = parseInt(progressBar.style.width) || 0;
+            if (currentWidth < 90) progressBar.style.width = (currentWidth + 1) + '%';
+
+            if (data.current_word && data.current_word !== '') log(`${data.current_word}`, 'warn');
+        });
+
+        socket.on('cracked', function(data) {
+            stopTimer();
+            progressBar.style.width = '100%';
+            progressBar.style.background = 'var(--accent)';
+            isCracking = false;
+            isCracked = true;
+            
+            log('------------------------------------------------', 'success');
+            log(`✅ PASSWORD CRACKED SUCCESSFULLY!`, 'success');
+            
+            // Build the password line with a clean copy button
+            const passwordLine = document.createElement('div');
+            passwordLine.className = 'line success';
+            
+            // Create the text span (display the password)
+            const textSpan = document.createElement('span');
+            textSpan.innerHTML = `<span class="prompt">vortex@core:~#</span> 🔑 Password: <span style="color:#fff; background:#333; padding:3px 8px; border-radius:3px; margin:0 10px; font-size:16px;">${data.password}</span>`;
+            
+            // Create the copy button
+            const copyBtn = document.createElement('button');
+            copyBtn.className = 'copy-btn';
+            copyBtn.innerText = '📋 Copy Password';
+            copyBtn.onclick = function() { copyPassword(data.password); };
+            
+            passwordLine.appendChild(textSpan);
+            passwordLine.appendChild(copyBtn);
+            terminal.appendChild(passwordLine);
+            
+            log(`⏱️ Time Taken: ${data.time_taken} seconds`, 'success');
+            log('------------------------------------------------', 'success');
+
+            resetButton();
+        });
+
+        socket.on('failed', function(data) {
+            stopTimer();
+            progressBar.style.width = '100%';
+            progressBar.style.background = 'var(--accent-red)';
+            isCracking = false;
+            log('------------------------------------------------', 'error');
+            log(`❌ AUDIT FAILED: Password not found.`, 'error');
+            resetButton();
+        });
+
+        socket.on('error', function(data) {
+            stopTimer();
+            log(`❌ Server Error: ${data.message}`, 'error');
+            resetButton();
+        });
+    </script>
+</body>
+</html>

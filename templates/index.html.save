@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>
+]	Hash Cracker - Cyber Auditor</title>
+    <script src="https://cdn.socket.io/4.5.0/socket.io.min.js"></script>
+    <!-- Three.js for 3D Background -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        :root {
+            --bg: #050810;
+            --panel-bg: rgba(15, 20, 35, 0.95); /* Slightly more opaque for readability */
+            --border: #1e293b;
+            --text: #e2e8f0;
+            --text-muted: #8892b0;
+            --accent: #00ffcc;
+            --accent-red: #ff0055;
+            --accent-blue: #3b82f6;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Courier New', Courier, monospace; }
+
+        body {
+            background-color: var(--bg);
+            color: var(--text);
+            height: 100vh;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        /* 3D Canvas Container */
+        #canvas-container {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 0;
+            pointer-events: none;
+        }
+
+        /* Main UI Panel */
+        .ui-panel {
+            position: relative;
+            z-index: 10;
+            width: 100%;
+            max-width: 750px;
+            background: var(--panel-bg);
+            backdrop-filter: blur(10px);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 30px;
+            box-shadow: 0 0 40px rgba(0, 255, 204, 0.15);
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        .header { text-align: center; margin-bottom: 10px; }
+        .header h1 { color: var(--accent); font-size: 28px; text-transform: uppercase; letter-spacing: 3px; text-shadow: 0 0 15px rgba(0, 255, 204, 0.5); }
+        .header p { color: var(--text-muted); font-size: 12px; margin-top: 5px; }
+
+        .input-group { display: flex; flex-direction: column; gap: 8px; }
+        
+        .label-row { display: flex; justify-content: space-between; align-items: center; }
+        label { color: var(--accent-blue); font-size: 12px; text-transform: uppercase; font-weight: bold; }
+        
+        /* PDF Upload Button */
+        .pdf-btn {
+            cursor: pointer;
+            color: var(--accent);
+            font-size: 11px;
+            border: 1px dashed var(--accent);
+            padding: 5px 10px;
+            border-radius: 4px;
+            transition: all 0.3s;
+            background: rgba(0, 255, 204, 0.05);
+        }
+        .pdf-btn:hover { background: var(--accent); color: #000; }
+        
+        /* Inputs & Textarea */
+        input[type="text"], select, input[type="file"], textarea {
+            background: #000000;
+            border: 1px solid var(--border);
+            color: #00ffcc; /* Neon green text for hash */
+            padding: 15px;
+            border-radius: 4px;
+            outline: none;
+            font-size: 14px;
+            transition: border 0.3s;
+            font-family: 'Courier New', Courier, monospace;
+            font-weight: bold;
+            width: 100%;
+        }
+        
+        textarea {
+            resize: vertical;
+            min-height: 100px;
+            word-wrap: break-word;
+        }
+
+        input[type="text"]:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 10px rgba(0, 255, 204, 0.2); }
+        input[type="file"] { color: var(--text); padding: 10px; font-weight: normal; }
+
+        .hash-detection { font-size: 12px; color: var(--accent); margin-top: -5px; font-weight: bold; }
+
+        .flex-row { display: flex; gap: 15px; }
+        .flex-row > div { flex: 1; }
+
+        button {
+            background: transparent;
+            color: var(--accent);
+            border: 1px solid var(--accent);
+            padding: 15px;
+            font-size: 16px;
+            font-weight: bold;
+            text-transform: uppercase;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: all 0.3s;
+            letter-spacing: 1px;
+            margin-top: 10px;
+        }
+        button:hover { background: var(--accent); color: #000; box-shadow: 0 0 30px rgba(0, 255, 204, 0.6); }
+        button:disabled { border-color: var(--border); color: var(--text-muted); cursor: not-allowed; box-shadow: none; }
+
+        /* Terminal */
+        .terminal {
+            background: #000000;
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            padding: 15px;
+            height: 150px;
+            overflow-y: auto;
+            font-size: 13px;
+            color: var(--accent);
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+        .line { display: flex; }
+        .line.error { color: var(--accent-red); }
+        .line.info { color: var(--accent-blue); }
+        .line.success { color: var(--accent); font-weight: bold; font-size: 16px; text-shadow: 0 0 8px var(--accent); }
+        .line.warn { color: #f59e0b; }
+        .prompt { color: var(--text-muted); margin-right: 10px; }
+
+        /* Progress */
+        .progress-container {
+            background: #000000;
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            height: 8px;
+            width: 100%;
+            overflow: hidden;
+            display: none;
+            margin-top: 5px;
+        }
+        .progress-bar {
+            height: 100%;
+            background: var(--accent-red);
+            width: 0%;
+            transition: width 0.1s;
+            box-shadow: 0 0 10px var(--accent-red);
+        }
+
+        /* Scrollbar */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+    </style>
+</head>
+<body>
+
+    <!-- 3D Background -->
+    <div id="canvas-container"></div>
+
+    <!-- UI Panel -->
+    <div class="ui-panel">
+        <div class="header">
+            <h1>⚡ Has hCracker</h1>
+            <p>Advanced Cyber Security Auditor</p>
+        </div>
+
+        <div class="input-group">
+            <div class="label-row">
+                <label>Target Hash</label>
+                <!-- PDF Auto-Extract Button -->
+                <input type="file" id="pdf-upload" accept=".pdf" style="display: none;" onchange="extractPdfHash(this)">
+                <label for="pdf-upload" class="pdf-btn">📄 Upload Locked PDF</label>
+            </div>
+            <!-- Changed to textarea to show massive hashes properly -->
+            <textarea id="target_hash" rows="4" placeholder="Paste hash here, or click Upload Locked PDF..." oninput="detectHashType()"></textarea>
+            <div class="hash-detection" id="hash-detection-text">Awaiting input...</div>
+        </div>
+
+        <div class="flex-row">
+            <div class="input-group">
+                <label>Algorithm</label>
+                <select id="hash_type">
+                    <option value="md5">MD5</option>
+                    <option value="sha1">SHA-1</option>
+                    <option value="sha256">SHA-256</option>
+                    <option value="pdf">PDF</option>
+                </select>
+            </div>
+            <div class="input-group">
+                <label>Wordlist File</label>
+                <input type="file" id="wordlist" accept=".txt">
+            </div>
+        </div>
+
+        <button id="start-btn" onclick="startCracking()">Start Audit</button>
+
+        <div class="progress-container" id="progress-container">
+            <div class="progress-bar" id="progress-bar"></div>
+        </div>
+
+        <div class="input-group" style="margin-top: 10px;">
+            <div style="display: flex; justify-content: space-between;">
+                <label>Terminal Output</label>
+                <label id="speed-display" style="color: var(--accent-red);">0 h/s</label>
+            </div>
+            <div class="terminal" id="terminal">
+                <div class="line"><span class="prompt">root@kali:~#</span> System initialized. 3D engine ready.</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. THREE.JS 3D BACKGROUND ENGINE
+        // ==========================================
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+        
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        container.appendChild(renderer.domElement);
+
+        const particlesGeometry = new THREE.BufferGeometry();
+        const particlesCount = 3000;
+        const posArray = new Float32Array(particlesCount * 3);
+
+        for(let i = 0; i < particlesCount * 3; i++) {
+            posArray[i] = (Math.random() - 0.5) * 20;
+        }
+        particlesGeometry.setAttribute('position', new THREE.BufferAttribute(posArray, 3));
+
+        const particlesMaterial = new THREE.PointsMaterial({
+            size: 0.05,
+            color: 0x3b82f6,
+            transparent: true,
+            opacity: 0.8,
+            blending: THREE.AdditiveBlending
+        });
+
+        const particlesMesh = new THREE.Points(particlesGeometry, particlesMaterial);
+        scene.add(particlesMesh);
+
+        camera.position.z = 5;
+
+        let rotationSpeed = 0.002;
+        let isCracking = false;
+        let isCracked = false;
+
+        function animate() {
+            requestAnimationFrame(animate);
+            
+            particlesMesh.rotation.y += rotationSpeed;
+            particlesMesh.rotation.x += rotationSpeed / 2;
+
+            if (isCracking) {
+                particlesMaterial.color.setHex(0xff0055);
+                rotationSpeed = 0.05; 
+            } else if (isCracked) {
+                particlesMaterial.color.setHex(0x00ffcc);
+                rotationSpeed = 0.01;
+            } else {
+                particlesMaterial.color.setHex(0x3b82f6);
+                rotationSpeed = 0.002; 
+            }
+
+            renderer.render(scene, camera);
+        }
+        animate();
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+
+        // ==========================================
+        // 2. UI & WEBSOCKET LOGIC
+        // ==========================================
+        const socket = io();
+        const terminal = document.getElementById('terminal');
+        const startBtn = document.getElementById('start-btn');
+        const progressBar = document.getElementById('progress-bar');
+        const progressContainer = document.getElementById('progress-container');
+        const speedDisplay = document.getElementById('speed-display');
+
+        function log(message, className = '') {
+            const div = document.createElement('div');
+            div.className = `line ${className}`;
+            div.innerHTML = `<span class="prompt">root@kali:~#</span> ${message}`;
+            terminal.appendChild(div);
+            terminal.scrollTop = terminal.scrollHeight;
+        }
+
+        function detectHashType() {
+            const hash = document.getElementById('target_hash').value.trim();
+            const detectionText = document.getElementById('hash-detection-text');
+            const typeSelect = document.getElementById('hash_type');
+            
+            if (!hash) {
+                detectionText.innerText = "Awaiting input...";
+                detectionText.style.color = "var(--text-muted)";
+                return;
+            }
+
+            let detected = "unknown";
+            if (hash.startsWith("$pdf$")) detected = "pdf";
+            else if (hash.length === 32) detected = "md5";
+            else if (hash.length === 40) detected = "sha1";
+            else if (hash.length === 64) detected = "sha256";
+
+            if (detected !== "unknown") {
+                detectionText.innerText = `Auto-detected: ${detected.toUpperCase()}`;
+                detectionText.style.color = "var(--accent)";
+                typeSelect.value = detected;
+            } else {
+                detectionText.innerText = "Unknown hash format (Length: " + hash.length + ")";
+                detectionText.style.color = "var(--accent-red)";
+            }
+        }
+
+        // Upload PDF and Auto-Extract Hash
+        function extractPdfHash(input) {
+            if (input.files && input.files[0]) {
+                const file = input.files[0];
+                log(`Uploading ${file.name} to extract hash...`, 'info');
+                
+                const formData = new FormData();
+                formData.append('pdf_file', file);
+
+                fetch('/upload_pdf', {
+                    method: 'POST',
+                    body: formData
+                })
+                .then(response => response.json())
+                .then(data => {
+                    if (data.error) {
+                        log(`Error: ${data.error}`, 'error');
+                    } else {
+                        const hashBox = document.getElementById('target_hash');
+                        hashBox.value = data.hash;
+                        hashBox.style.color = '#00ffcc'; // Force neon green text
+                        
+                        log(`✅ Hash extracted successfully from PDF!`, 'success');
+                        log(`📝 Hash length: ${data.hash.length} characters`, 'info');
+                        detectHashType();
+                    }
+                })
+                .catch(err => log(`Upload Error: ${err}`, 'error'));
+            }
+        }
+
+        function startCracking() {
+            const hash = document.getElementById('target_hash').value.trim();
+            const hashType = document.getElementById('hash_type').value;
+            const fileInput = document.getElementById('wordlist');
+
+            if (!hash) { log('Error: Target hash cannot be empty.', 'error'); return; }
+            if (fileInput.files.length === 0) { log('Error: Please select a wordlist file.', 'error'); return; }
+
+            startBtn.disabled = true;
+            startBtn.innerText = "Cracking...";
+            terminal.innerHTML = '';
+            progressContainer.style.display = 'block';
+            progressBar.style.width = '0%';
+            progressBar.style.background = 'var(--accent-red)';
+            speedDisplay.innerText = '0 h/s';
+            
+            isCracking = true;
+            isCracked = false;
+
+            log(`Initializing attack on hash: ${hash.substring(0, 30)}...`, 'info');
+            log(`Algorithm: ${hashType.toUpperCase()}`, 'info');
+            log(`Loading wordlist: ${fileInput.files[0].name}`, 'info');
+            log('------------------------------------------------', 'info');
+
+            const formData = new FormData();
+            formData.append('target_hash', hash);
+            formData.append('hash_type', hashType);
+            formData.append('wordlist', fileInput.files[0]);
+
+            fetch('/upload', {
+                method: 'POST',
+                body: formData
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.error) {
+                    log(`Error: ${data.error}`, 'error');
+                    resetButton();
+                }
+            })
+            .catch(err => {
+                log(`Network Error: ${err}`, 'error');
+                resetButton();
+            });
+        }
+
+        function resetButton() {
+            startBtn.disabled = false;
+            startBtn.innerText = "Start Audit";
+            isCracking = false;
+        }
+
+        socket.on('progress', function(data) {
+            speedDisplay.innerText = `${data.speed} h/s`;
+            let width = Math.min((data.attempts % 10000) / 100, 99); 
+            progressBar.style.width = width + '%';
+
+            if (data.attempts % 5000 === 0) {
+                log(`Trying: ${data.attempts} words... Speed: ${data.speed} h/s | Current: ${data.current_word}`, 'warn');
+            }
+        });
+
+        socket.on('cracked', function(data) {
+            progressBar.style.width = '100%';
+            progressBar.style.background = 'var(--accent)';
+            isCracking = false;
+            isCracked = true;
+            
+            log('------------------------------------------------', 'success');
+            log(`✅ HASH CRACKED SUCCESSFULLY!`, 'success');
+            log(`🔑 Password: ${data.password}`, 'success');
+            log(`⏱️ Time Taken: ${data.time_taken} seconds`, 'success');
+            log('------------------------------------------------', 'success');
+            
+            resetButton();
+        });
+
+        socket.on('failed', function(data) {
+            progressBar.style.width = '100%';
+            progressBar.style.background = 'var(--accent-red)';
+            isCracking = false;
+            
+            log('------------------------------------------------', 'error');
+            log(`❌ AUDIT FAILED: Password not found in wordlist.`, 'error');
+            log(`📊 Total Attempts: ${data.attempts}`, 'error');
+            
+            resetButton();
+        });
+
+        socket.on('error', function(data) {
+            log(`❌ Server Error: ${data.message}`, 'error');
+            resetButton();
+        });
+    </script>
+</body>
+</html>
