@@ -20,6 +20,10 @@ It is designed for penetration testers and security auditors who need to test pa
 2.  **Backend:** Python (Flask) that manages uploads, extracts hashes, and spawns Hashcat/John processes.
 3.  **Wordlist Manager:** Reads directly from `~/Wordlists/` on Kali Linux.
 
+## 📄 Project Report
+For full technical details, architecture diagrams, and implementation notes, you can read the complete project report:
+👉 [**Download VORTEX_3D_Project_Report.pdf**](VORTEX_3D_Project_Report.pdf)
+
 ## 🛠️ Installation (Kali Linux)
 
 ### 1. Prerequisites
